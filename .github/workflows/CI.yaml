@@ -20,9 +20,6 @@ permissions:
 env:
   GOTOOLCHAIN: local
 
-permissions:
-  contents: read
-
 jobs:
   test:
     name: Test (Go ${{ matrix.go-version }})

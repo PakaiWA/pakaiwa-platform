@@ -105,3 +105,79 @@
 - **Consequences**:
   - **Positif**: Throughput kode meningkat (zero-overhead logging & zero-alloc padding), efisiensi cache CPU lebih tinggi dari struct alignment yang optimal, serta linting pipeline `make lint` dan `pre-commit`/`pre-push` bersih dan berstatus 0 issues.
   - **Negatif / Trade-off**: Urutan field di struct berubah secara internal (namun backwards compatible karena menggunakan nama field eksplisit saat inisialisasi).
+
+---
+
+## ADR-007: Penetapan Baseline Go 1.26.10 dan Sinkronisasi Toolchain CI
+
+- **Status**: Accepted
+- **Date**: 2026-12-13
+- **Source**: Developer interview & Working tree [go.mod](../go.mod)
+- **Context**:
+  Pembaruan dependensi di working tree [go.mod](../go.mod) menaikkan direktif toolchain ke Go `1.26.10`, sedangkan [.github/workflows/CI.yaml](../.github/workflows/CI.yaml) masih memakai `go-version: ["1.26.0"]` dengan `GOTOOLCHAIN: local`. Ketidaksesuaian ini akan membuat CI menolak build bila `go.mod` menuntut versi Go lebih baru dari runner.
+- **Decision**:
+  Menetapkan **Go `1.26.10`** sebagai baseline toolchain minimum yang baru pada [go.mod](../go.mod) dan menyelaraskan matriks versi Go pada [.github/workflows/CI.yaml](../.github/workflows/CI.yaml) ke `1.26.10`.
+- **Consequences**:
+  - **Positif**: Versi toolchain antara pengembangan lokal, dependensi terbaru, dan CI runner seragam tanpa error `GOTOOLCHAIN: local`.
+  - **Negatif / Trade-off**: Lingkungan pengembangan lokal maupun service downstream yang mengimpor rilis terbaru wajib menggunakan Go `>= 1.26.10`.
+
+---
+
+## ADR-008: Isolasi Pengujian CI pada Unit dan Mock Tests Tanpa Service DB/Redis Live
+
+- **Status**: Accepted
+- **Date**: 2026-12-13
+- **Source**: Developer interview & Git history (`2a7a322`, `69bc9e6`)
+- **Context**:
+  Commit `2a7a322` dan `69bc9e6` menghapus service container PostgreSQL dan Redis dari [.github/workflows/CI.yaml](../.github/workflows/CI.yaml), sehingga test integrasi di [pgsql_test.go](../db/postgres/pgsql_test.go) (`DATABASE_URL`) dan [client_test.go](../cache/redis/client_test.go) (`TEST_REDIS_URL*`) dilewati (`t.Skip`) selama eksekusi CI.
+- **Decision**:
+  Pipeline CI `pakaiwa-platform` tetap hanya menjalankan unit test, mock test, race detection, dan analisis statis/keamanan; pengujian integrasi terhadap instance PostgreSQL maupun Redis live dijalankan secara lokal (saat environment variable tersedia) atau di suite integrasi service downstream.
+- **Consequences**:
+  - **Positif**: Pipeline CI jauh lebih cepat, ringan, dan bebas flakiness bootstrap container.
+  - **Negatif / Trade-off**: Jalur koneksi sukses `pgxpool` dan autentikasi Redis tidak teruji otomatis pada setiap PR di CI sehingga harus diverifikasi di lokal atau di downstream service sebelum rilis.
+
+---
+
+## ADR-009: Batas Tanggung Jawab SSRF dan Kebijakan Dukungan Versi (`SECURITY.md`)
+
+- **Status**: Accepted
+- **Date**: 2026-12-13
+- **Source**: Developer interview & Codebase evidence ([messaging/http/producer.go](../messaging/http/producer.go), [http/client/client.go](../http/client/client.go), [SECURITY.md](../SECURITY.md))
+- **Context**:
+  [SECURITY.md](../SECURITY.md) ditambahkan dari template bawaan GitHub (`5.1.x`/`4.0.x`). Sementara itu, `NewHttpProducer` hanya membatasi skema `http`/`https` tanpa memblokir IP private/loopback, dan `http/client` menyerahkan validasi URL ke pemanggil (`#nosec G704`).
+- **Decision**:
+  1. **Support Policy**: Dukungan keamanan dan perbaikan hanya berlaku untuk branch `main` serta tag rilis terbaru (`v0.yy.m-dhhmm`).
+  2. **SSRF Boundary**: Pemfilteran IP private, loopback, link-local/CIDR, dan domain allowlist tetap menjadi tanggung jawab **service pemanggil** sebelum meneruskan URL ke `pakaiwa-platform`.
+- **Consequences**:
+  - **Positif**: Library tetap sederhana tanpa overhead resolusi DNS/IP filtering per panggilan dan tidak memblokir komunikasi internal antar-pod/localhost pada testing atau internal service mesh.
+  - **Negatif / Trade-off**: Service downstream yang menerima webhook URL dari input pengguna eksternal wajib menerapkan SSRF guard sendiri; [SECURITY.md](../SECURITY.md) harus segera disesuaikan agar tidak menampilkan versi fiktif.
+
+---
+
+## ADR-010: Kebijakan Breaking Change API untuk Perbaikan Signature dan Keandalan
+
+- **Status**: Accepted
+- **Date**: 2026-12-13
+- **Source**: Developer interview & Codebase evidence ([messaging/kafka/producer.go](../messaging/kafka/producer.go), [http/client/client.go](../http/client/client.go))
+- **Context**:
+  Beberapa API publik memiliki keterbatasan keandalan atau konfigurasi (seperti `NewKafkaProducer` yang mengembalikan `nil` tanpa `error`, dan `http/client` dengan timeout statis 5 detik berbasis singleton).
+- **Decision**:
+  Perbaikan signature API publik yang bersifat *breaking change* diizinkan demi keandalan dan keidiomatikan Go, dengan koordinasi pembaruan dependensi pada service downstream PakaiWA.
+- **Consequences**:
+  - **Positif**: Menghindari duplikasi fungsi wrapper (`V2`) dan memungkinkan perbaikan bug API secara bersih (misal mengembalikan `error` dari constructor).
+  - **Negatif / Trade-off**: Memerlukan koordinasi saat service downstream menaikkan tag versi `pakaiwa-platform` di `go.mod`.
+
+---
+
+## ADR-011: Propagasi `trace_id` Ringan di `ctxmeta` Tanpa SDK OpenTelemetry
+
+- **Status**: Accepted
+- **Date**: 2026-12-13
+- **Source**: Developer interview, ADR-004 & Codebase evidence ([observability/logging/ctxmeta/trace.go](../observability/logging/ctxmeta/trace.go))
+- **Context**:
+  ADR-004 menetapkan ekosistem Grafana (Prometheus, Loki, Alloy, Tempo) sebagai target telemetry, sementara `observability/logging/ctxmeta` saat ini hanya menyebarkan string `trace_id` secara manual melalui `context.Context`.
+- **Decision**:
+  Tetap mempertahankan propagasi string `trace_id` yang ringan di `observability/logging/ctxmeta` tanpa menambahkan dependensi SDK OpenTelemetry ke dalam `pakaiwa-platform`. Instrumentasi span OpenTelemetry dan ekstraksi/injeksi header W3C `traceparent` ditangani di layer microservice atau kolektor Grafana Alloy.
+- **Consequences**:
+  - **Positif**: Pohon dependensi `pakaiwa-platform` tetap ramping dan bebas overhead inisialisasi tracer provider di level library.
+  - **Negatif / Trade-off**: Service downstream bertanggung jawab mengekstrak trace ID dari active span / header HTTP lalu menyuntikkannya ke `ctxmeta.WithTraceID` agar korelasi log Loki -> Tempo tetap terjaga.
