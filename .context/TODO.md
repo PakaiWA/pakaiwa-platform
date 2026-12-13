@@ -8,7 +8,7 @@
 ## 1. Immediate Tasks
 _Tugas prioritas yang memengaruhi keandalan runtime, sinkronisasi CI, atau keamanan/dokumentasi._
 
-- [ ] [.github/workflows/CI.yaml](../.github/workflows/CI.yaml#L31) & [.github/workflows/CI.yaml](../.github/workflows/CI.yaml#L64): Naikkan `matrix.go-version` dari `"1.26.0"` ke `"1.26.10"` agar selaras dengan [go.mod](../go.mod#L3) dan tidak gagal pada `GOTOOLCHAIN: local` (lihat [ADR-007](DECISIONS.md#adr-007-penetapan-baseline-go-12610-dan-sinkronisasi-toolchain-ci)).
+- [x] [.github/workflows/CI.yaml](../.github/workflows/CI.yaml#L31) & [.github/workflows/CI.yaml](../.github/workflows/CI.yaml#L64): Naikkan `matrix.go-version` dari `"1.26.0"` ke `"1.26.10"` agar selaras dengan [go.mod](../go.mod#L3) dan tidak gagal pada `GOTOOLCHAIN: local` (lihat [ADR-007](DECISIONS.md#adr-007-penetapan-baseline-go-12610-dan-sinkronisasi-toolchain-ci)).
 - [x] [SECURITY.md](../SECURITY.md): Ganti template default GitHub (`5.1.x` / `4.0.x`) dengan kebijakan resmi dukungan `main`/tag terbaru (`v0.yy.m-dhhmm`), batas tanggung jawab SSRF, dan kanal pelaporan kerentanan (lihat [ADR-009](DECISIONS.md#adr-009-batas-tanggung-jawab-ssrf-dan-kebijakan-dukungan-versi-securitymd)).
 - [ ] [messaging/kafka/producer.go](../messaging/kafka/producer.go#L33-L43): Refactor signature `NewKafkaProducer(cfg *kafka.ConfigMap)` agar mengembalikan `(producer.MessageProducer, error)` alih-alih `nil` saat gagal (diizinkan oleh [ADR-010](DECISIONS.md#adr-010-kebijakan-breaking-change-api-untuk-perbaikan-signature-dan-keandalan)).
 - [ ] [validation/validator_logging.go](../validation/validator_logging.go#L63-L68): Tambahkan guard `ctx == nil` pada `TraceIDFromContext(ctx)` (atau gunakan `ctxmeta.TraceID(ctx)`) untuk mencegah panic bila context `nil`.
